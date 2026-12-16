@@ -115,6 +115,13 @@ Poll jobs are coalesced: if a poll is already queued or in flight, a
 further request sets a ``wanted'' flag so one follow-up poll runs after
 the current one finishes.
 
+Each cloud @acronym{HTTP} call is asynchronous on that cloud context with
+a @code{GCancellable} watchdog (default 30s) plus libsoup session
+timeouts, so a hung Remotethermo response cannot leave
+@code{poll_inflight} stuck forever.  On timeout or other transport
+error the poll path logs a warning and either serves a live cache (when
+one exists) or skips the emit until the next timer tick.
+
 @node Polling and TTLs
 @section Polling and TTLs
 

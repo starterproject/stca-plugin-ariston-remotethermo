@@ -35,6 +35,10 @@ ArHttp *ar_http_new (const gchar * cookie_jar_path,
 		     gboolean verbose, GError ** error);
 void ar_http_free (ArHttp * http);
 
+/* Override the per-request watchdog (default AR_HTTP_REQUEST_TIMEOUT_SEC).
+ * Zero restores the default. Also updates SoupSession timeout/idle-timeout. */
+void ar_http_set_request_timeout_sec (ArHttp * http, guint timeout_sec);
+
 /* SoupCookieJarText does not store session cookies (no Expires/Max-Age).
  * Promote any such cookies so they survive process-transport respawns. */
 void ar_http_persist_session_cookies (ArHttp * http, gint max_age_sec);

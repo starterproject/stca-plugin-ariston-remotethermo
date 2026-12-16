@@ -33,6 +33,9 @@ G_BEGIN_DECLS
 #define AR_DEFAULT_SESSION_TTL_MS ((guint64) 12 * 3600 * 1000)
 #define AR_DEFAULT_METERING_TTL_MS ((guint64) 2 * 3600 * 1000)	/* 2h slots */
 #define AR_DEFAULT_POLL_INTERVAL_MS ((guint) 60 * 1000)
+/* Per-request HTTP bound (async + GCancellable). Keeps the cloud thread
+ * from stalling forever when Remotethermo hangs mid-TLS/response. */
+#define AR_HTTP_REQUEST_TIMEOUT_SEC ((guint) 30)
 /* live_ttl tracks poll_interval (set in configure). */
 /* Brand Origin used by the official web clients (not necessarily == host). */
 #define AR_DEFAULT_ORIGIN "https://www.chaffolink.remotethermo.com/"

@@ -1,8 +1,16 @@
 stca-plugin-ariston-remotethermo NEWS — User visible changes
 
+* Version 0.1.1 (2026-12-16) [Christian Brunello]
+
+- Cloud HTTP no longer blocks the adapter forever on a hung Remotethermo
+  response: requests are async with a 30s GCancellable watchdog and
+  explicit SoupSession timeouts. On failure the poll still logs a
+  warning and serves live cache when available (same contract as before).
+- Local `test-http` covers happy-path GET and hung-peer timeout; the
+  integration catalog includes `ariston-http-watchdog`.
+
 * Version 0.1.0 (2026-11-15) [Christian Brunello]
 
 - First release: out-of-tree STCA plugin for Ariston Net / Remotethermo
   cloud API (poll + write via plugin HTTP / D-Bus).
 - LGPL-3+; Autotools dist-xz; Texinfo manual (LGPL/GPL/FDL).
-

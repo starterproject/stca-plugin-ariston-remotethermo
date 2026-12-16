@@ -1,4 +1,19 @@
+2026-12-16  Christian Brunello  <brncrs@gmail.com>
+
+	Release 0.1.1.
+
+	* configure.ac: bump version to 0.1.1.
+	* ariston.h (AR_HTTP_REQUEST_TIMEOUT_SEC): new 30s bound.
+	* http.c (ar_http_new, ar_http_request): SoupSession
+	timeout/idle-timeout; async soup_session_send_and_read with
+	GCancellable watchdog so poll_inflight cannot stick forever.
+	* doc/stca-plugin-ariston-remotethermo.texi (Cloud Thread):
+	document the HTTP bound and soft-cache behaviour.
+	* NEWS: user-visible notes for 0.1.1.
+	* http.h, http.c (ar_http_set_request_timeout_sec): allow tests to
+	shorten the watchdog.
+	* test/test-http.c, test/Makefile.am: ok + hang-timeout coverage.
+
 2026-11-15  Christian Brunello  <brncrs@gmail.com>
 
 	* Initial release of stca-plugin-ariston-remotethermo 0.1.0.
-
