@@ -357,6 +357,25 @@ Live keys are the @code{id} fields returned by the plant
 @code{GetData} response (zone, @acronym{DHW}, plant items, and so on).
 Their set depends on the plant features and filters used by the plugin.
 
+After a successful @code{GetData} refresh the plugin also tries two
+best-effort reads that @code{GetData} does not publish:
+
+@itemize
+@item
+@code{ChFlowTemp} from
+@code{POST /api/v2/remote/dataItems/@{gw@}/get}.
+@item
+Menu diagnostics @code{123}, @code{124}, @code{348} and @code{349}
+from @code{GET /api/v2/menuItems/@{gw@}}, exposed as
+@code{ChBoilerFlowTemp}, @code{ChReturnTemp},
+@code{HpWaterFlowTemp} and @code{ChFlowTempSystem}.
+@end itemize
+
+Unavailable markers (@code{3276}, @code{3276.7}, @code{-3276.8},
+@code{-3277}), items with @code{error: true}, empty menu responses and
+fetch failures are omitted. A water-temperature miss does not fail the
+live @code{GetData} snapshot. These extra keys are read-only.
+
 @code{PlantMode} is remapped for @acronym{STCA} numbering: cloud value
 @code{5} is exposed as @code{2}; writes reverse that mapping.
 
@@ -455,6 +474,8 @@ other endpoints and parameter codes are retained as field notes.
 * Login Endpoint::
 * Plant Features Endpoint::
 * Live GetData Endpoint::
+* DataItems Endpoint::
+* MenuItems Endpoint::
 * PlantMenu Refresh Endpoint::
 * PlantMenu Submit Endpoint::
 * Metering Sequences Endpoint::
@@ -665,7 +686,58 @@ Typical live @code{id} values observed on hybrid plants include
 @code{OutsideTemp}, @code{DhwMode}, @code{DhwTemp},
 @code{DhwTimeProgComfortTemp}, @code{DhwTimeProgEconomyTemp},
 @code{Holiday}, @code{HybridMode}, and zone / operating-mode items
-depending on features.
+depending on features. Measured water temperatures, when the plant
+exposes them, are added afterwards as @code{ChFlowTemp},
+@code{ChBoilerFlowTemp}, @code{ChReturnTemp},
+@code{HpWaterFlowTemp} and @code{ChFlowTempSystem}.
+
+@node DataItems Endpoint
+@section Device Properties (@code{POST /api/v2/remote/dataItems/.../get})
+
+@strong{Used by this plugin} after @code{GetData}, to read
+@code{ChFlowTemp}. The same @acronym{R2} cookie session authenticates
+this @code{/api/v2} route.
+
+@example
+POST @{host@}/api/v2/remote/dataItems/@{gw@}/get?umsys=si
+Content-Type: application/json; charset=utf-8
+
+@{
+  "useCache": false,
+  "items": [@{ "id": "ChFlowTemp", "zn": 0 @}],
+  "features": @{ ... cached features ... @},
+  "culture": "it-IT"
+@}
+@end example
+
+The plugin stores a usable numeric @code{value} under the live key
+@code{ChFlowTemp}. @code{HeatingFlowTemp} is not requested: on the
+plants observed so far it is a writable zone flow setpoint, not the
+measured water temperature.
+
+@node MenuItems Endpoint
+@section Menu Items (@code{GET /api/v2/menuItems/...})
+
+@strong{Used by this plugin} after @code{GetData}.
+
+@example
+GET @{host@}/api/v2/menuItems/@{gw@}?menuItems=123,124,348,349
+@end example
+
+Response: a @acronym{JSON} array. An empty body means the plant does
+not expose that query. The plugin first requests the four ids together;
+if that call fails or stores nothing, it retries one id at a time.
+
+@table @code
+@item 123
+Boiler @code{CH flow temperature} → @code{ChBoilerFlowTemp}.
+@item 124
+Boiler @code{CH return temperature} → @code{ChReturnTemp}.
+@item 348
+Heat-pump water flow temperature → @code{HpWaterFlowTemp}.
+@item 349
+System @code{CH} flow temperature → @code{ChFlowTempSystem}.
+@end table
 
 @node PlantMenu Refresh Endpoint
 @section Parameter Refresh (@code{POST /R2/PlantMenu/Refresh})

@@ -1,5 +1,15 @@
 stca-plugin-ariston-remotethermo NEWS — User visible changes
 
+* Version 0.2.0 (2026-12-28) [Christian Brunello]
+
+- After each live GetData refresh the plugin also reads measured water
+  temperatures that GetData does not publish: ChFlowTemp from the
+  dataItems API, and ChBoilerFlowTemp, ChReturnTemp, HpWaterFlowTemp
+  and ChFlowTempSystem from menu diagnostics 123, 124, 348 and 349.
+- Unavailable markers, items with error set, empty menu responses and
+  fetch failures are omitted. A water-temperature miss does not fail
+  the live GetData snapshot. The extra keys are read-only.
+
 * Version 0.1.1 (2026-12-16) [Christian Brunello]
 
 - Cloud HTTP no longer blocks the adapter forever on a hung Remotethermo

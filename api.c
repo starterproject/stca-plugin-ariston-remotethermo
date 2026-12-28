@@ -464,6 +464,366 @@ ar_live_item_cb (JsonArray * array, guint index_, JsonNode * element_node,
     }
 }
 
+/* Gateway unavailable markers seen on Remotethermo diagnostics. */
+static gboolean
+ar_temp_is_sentinel (gdouble value)
+{
+  return (fabs (value - 3276.0) < 0.05
+	  || fabs (value - 3276.7) < 0.05
+	  || fabs (value + 3276.8) < 0.05 || fabs (value + 3277.0) < 0.05);
+}
+
+static gboolean
+ar_json_object_number (JsonObject * obj, const gchar * member, gdouble * out)
+{
+  JsonNode *node;
+
+  if (obj == NULL || member == NULL || out == NULL
+      || !json_object_has_member (obj, member))
+    return FALSE;
+
+  node = json_object_get_member (obj, member);
+  if (node == NULL || !JSON_NODE_HOLDS_VALUE (node))
+    return FALSE;
+
+  *out = json_node_get_double (node);
+  return TRUE;
+}
+
+static gboolean
+ar_json_temp_usable (JsonObject * obj, gdouble * out)
+{
+  JsonNode *error_node;
+  gdouble value;
+
+  if (!ar_json_object_number (obj, "value", &value))
+    return FALSE;
+
+  if (json_object_has_member (obj, "error"))
+    {
+      error_node = json_object_get_member (obj, "error");
+      if (error_node != NULL && JSON_NODE_HOLDS_VALUE (error_node)
+	  && json_node_get_boolean (error_node))
+	return FALSE;
+    }
+
+  if (ar_temp_is_sentinel (value))
+    return FALSE;
+
+  *out = value;
+  return TRUE;
+}
+
+static void
+ar_store_live_temp (ArContext * ctx, const gchar * key, gdouble value)
+{
+  GError *local = NULL;
+
+  if (!ar_store_snapshot_set (ctx->store, AR_GROUP_LIVE, key, value, &local))
+    {
+      ar_log (G_LOG_LEVEL_WARNING, "snapshot set %s failed: %s",
+	      key, local ? local->message : "?");
+      g_clear_error (&local);
+    }
+}
+
+/* One cloud call with a single re-login retry. Empty bodies stay empty. */
+static gboolean
+ar_cloud_json_retry (ArContext * ctx,
+		     const gchar * method,
+		     const gchar * url,
+		     GBytes * body,
+		     const gchar * content_type,
+		     JsonParser ** out_parser,
+		     JsonNode ** out_root,
+		     gboolean * out_empty, GError ** error)
+{
+  ArHttpResponse rsp = { 0 };
+  guint attempt;
+  gboolean ok = FALSE;
+
+  *out_parser = NULL;
+  *out_root = NULL;
+  if (out_empty)
+    *out_empty = FALSE;
+
+  for (attempt = 0; attempt < 2; attempt++)
+    {
+      if (error && *error)
+	g_clear_error (error);
+      ar_http_response_clear (&rsp);
+      if (*out_parser)
+	{
+	  g_object_unref (*out_parser);
+	  *out_parser = NULL;
+	  *out_root = NULL;
+	}
+
+      if (attempt > 0)
+	{
+	  ar_invalidate_auth_cache (ctx);
+	  if (!ar_api_ensure_session_ex (ctx, TRUE, error))
+	    return FALSE;
+	}
+
+      if (!ar_cloud_call (ctx, method, url, body, content_type, &rsp, error))
+	goto out;
+
+      if (!ar_http_ok (&rsp, error))
+	{
+	  if (attempt == 0 && ar_http_needs_relogin (rsp.status))
+	    {
+	      ar_log (G_LOG_LEVEL_WARNING,
+		      "%s HTTP %u; re-login and retry", method, rsp.status);
+	      continue;
+	    }
+	  goto out;
+	}
+
+      if (rsp.body == NULL || g_bytes_get_size (rsp.body) == 0)
+	{
+	  if (out_empty)
+	    *out_empty = TRUE;
+	  ok = TRUE;
+	  goto out;
+	}
+
+      if (!ar_parse_json_bytes (rsp.body, out_parser, out_root, error))
+	goto out;
+
+      ok = TRUE;
+      break;
+    }
+
+out:
+  ar_http_response_clear (&rsp);
+  return ok;
+}
+
+static gboolean
+ar_fetch_ch_flow_temp (ArContext * ctx, const gchar * features,
+		       GError ** error)
+{
+  GString *url = NULL;
+  GString *body = NULL;
+  GBytes *bytes = NULL;
+  JsonParser *parser = NULL;
+  JsonNode *root = NULL;
+  gboolean empty = FALSE;
+  gboolean ok = FALSE;
+  JsonObject *obj;
+  JsonArray *items;
+  guint i, n;
+
+  url = g_string_new (ctx->opt->host);
+  g_string_append_printf (url, "/api/v2/remote/dataItems/%s/get?umsys=si",
+			  ctx->opt->gw);
+  body = g_string_new (NULL);
+  g_string_append_printf (body,
+			  "{\"useCache\":false,"
+			  "\"items\":[{\"id\":\"ChFlowTemp\",\"zn\":0}],"
+			  "\"features\":%s,\"culture\":\"it-IT\"}", features);
+  bytes = g_bytes_new (body->str, body->len);
+
+  if (!ar_cloud_json_retry (ctx, "POST", url->str, bytes,
+			    "application/json; charset=utf-8",
+			    &parser, &root, &empty, error))
+    goto out;
+
+  if (empty || root == NULL || !JSON_NODE_HOLDS_OBJECT (root))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+		   "dataItems: expected object");
+      goto out;
+    }
+
+  obj = json_node_get_object (root);
+  if (!json_object_has_member (obj, "items"))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+		   "dataItems: missing items");
+      goto out;
+    }
+
+  items = json_object_get_array_member (obj, "items");
+  n = json_array_get_length (items);
+  for (i = 0; i < n; i++)
+    {
+      JsonNode *el = json_array_get_element (items, i);
+      JsonObject *item;
+      const gchar *id;
+      gdouble value;
+
+      if (!JSON_NODE_HOLDS_OBJECT (el))
+	continue;
+      item = json_node_get_object (el);
+      if (!json_object_has_member (item, "id"))
+	continue;
+      id = json_object_get_string_member (item, "id");
+      if (g_strcmp0 (id, "ChFlowTemp") != 0)
+	continue;
+      if (ar_json_temp_usable (item, &value))
+	ar_store_live_temp (ctx, "ChFlowTemp", value);
+    }
+
+  ok = TRUE;
+
+out:
+  if (parser)
+    g_object_unref (parser);
+  if (bytes)
+    g_bytes_unref (bytes);
+  if (url)
+    g_string_free (url, TRUE);
+  if (body)
+    g_string_free (body, TRUE);
+  return ok;
+}
+
+static const gchar *
+ar_menu_temp_key (gint id)
+{
+  switch (id)
+    {
+    case 123:
+      return "ChBoilerFlowTemp";
+    case 124:
+      return "ChReturnTemp";
+    case 348:
+      return "HpWaterFlowTemp";
+    case 349:
+      return "ChFlowTempSystem";
+    default:
+      return NULL;
+    }
+}
+
+static gboolean
+ar_apply_menu_temps (JsonNode * root, ArContext * ctx, guint * stored)
+{
+  JsonArray *items;
+  guint i, n;
+
+  if (root == NULL)
+    return TRUE;
+  if (!JSON_NODE_HOLDS_ARRAY (root))
+    return FALSE;
+
+  items = json_node_get_array (root);
+  n = json_array_get_length (items);
+  for (i = 0; i < n; i++)
+    {
+      JsonNode *el = json_array_get_element (items, i);
+      JsonObject *item;
+      gint id;
+      const gchar *key;
+      gdouble value;
+
+      if (!JSON_NODE_HOLDS_OBJECT (el))
+	continue;
+      item = json_node_get_object (el);
+      if (!json_object_has_member (item, "id"))
+	continue;
+      id = json_object_get_int_member (item, "id");
+      key = ar_menu_temp_key (id);
+      if (key == NULL)
+	continue;
+      if (!ar_json_temp_usable (item, &value))
+	continue;
+      ar_store_live_temp (ctx, key, value);
+      if (stored)
+	(*stored)++;
+    }
+
+  return TRUE;
+}
+
+static gboolean
+ar_fetch_menu_query (ArContext * ctx, const gchar * query, guint * stored,
+		     GError ** error)
+{
+  GString *url = NULL;
+  JsonParser *parser = NULL;
+  JsonNode *root = NULL;
+  gboolean empty = FALSE;
+  gboolean ok = FALSE;
+
+  url = g_string_new (ctx->opt->host);
+  g_string_append_printf (url, "/api/v2/menuItems/%s?menuItems=%s",
+			  ctx->opt->gw, query);
+
+  if (!ar_cloud_json_retry (ctx, "GET", url->str, NULL, NULL,
+			    &parser, &root, &empty, error))
+    goto out;
+
+  if (empty)
+    {
+      ok = TRUE;
+      goto out;
+    }
+
+  if (!ar_apply_menu_temps (root, ctx, stored))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+		   "menuItems: expected array");
+      goto out;
+    }
+
+  ok = TRUE;
+
+out:
+  if (parser)
+    g_object_unref (parser);
+  if (url)
+    g_string_free (url, TRUE);
+  return ok;
+}
+
+/* Best-effort: a failure here must not drop the GetData live snapshot. */
+static void
+ar_api_refresh_water_temps (ArContext * ctx, const gchar * features)
+{
+  static const gint menu_ids[] = { 123, 124, 348, 349 };
+  GError *local = NULL;
+  guint stored = 0;
+  guint i;
+
+  if (!ar_fetch_ch_flow_temp (ctx, features, &local))
+    {
+      ar_log (G_LOG_LEVEL_WARNING, "ChFlowTemp unavailable: %s",
+	      local ? local->message : "?");
+      g_clear_error (&local);
+    }
+
+  if (ar_fetch_menu_query (ctx, "123,124,348,349", &stored, &local)
+      && stored > 0)
+    return;
+
+  if (local)
+    {
+      ar_log (G_LOG_LEVEL_WARNING,
+	      "menuItems batch failed (%s); retrying one id at a time",
+	      local->message);
+      g_clear_error (&local);
+    }
+  else
+    ar_log (G_LOG_LEVEL_INFO,
+	    "menuItems batch returned no water temperatures; retrying one id at a time");
+
+  for (i = 0; i < G_N_ELEMENTS (menu_ids); i++)
+    {
+      gchar query[16];
+
+      g_snprintf (query, sizeof (query), "%d", menu_ids[i]);
+      if (!ar_fetch_menu_query (ctx, query, NULL, &local))
+	{
+	  ar_log (G_LOG_LEVEL_WARNING, "menuItems %d unavailable: %s",
+		  menu_ids[i], local ? local->message : "?");
+	  g_clear_error (&local);
+	}
+    }
+}
+
 gboolean
 ar_api_refresh_live (ArContext * ctx, GError ** error)
 {
@@ -588,6 +948,9 @@ ar_api_refresh_live (ArContext * ctx, GError ** error)
 
 	json_array_foreach_element (items, ar_live_item_cb, ctx);
       }
+
+      /* Extra water temps are best-effort and must land after the clear. */
+      ar_api_refresh_water_temps (ctx, features);
 
       if (!ar_store_group_touch (ctx->store, AR_GROUP_LIVE, error))
 	goto out;

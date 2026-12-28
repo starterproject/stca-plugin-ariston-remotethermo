@@ -10,6 +10,10 @@ Remotethermo cloud, polls live plant data and metering, and emits
 numeric keys into the adapter store. Session cookies and caches are
 in-process only (no on-disk state).
 
+After GetData the plugin also reads measured water temperatures when
+the plant exposes them: ChFlowTemp, ChBoilerFlowTemp, ChReturnTemp,
+HpWaterFlowTemp and ChFlowTempSystem. Those keys are read-only.
+
 Writable keys include ChFlowSetpointTemp, HybridMode, and PlantMode.
 
 For the technical manual:

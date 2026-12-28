@@ -10,7 +10,7 @@
 #
 # Process this file with autoconf to produce configure.
 
-AC_INIT([stca-plugin-ariston-remotethermo], [0.1.1],
+AC_INIT([stca-plugin-ariston-remotethermo], [0.2.0],
         [startercontroller@gmail.com],
         [stca-plugin-ariston-remotethermo],
         [https://starter-project.org])

@@ -92,8 +92,9 @@ PRE_UNINSTALL = :
 POST_UNINSTALL = :
 build_triplet = @build@
 host_triplet = @host@
-TESTS = test-store$(EXEEXT) test-util$(EXEEXT)
+TESTS = test-store$(EXEEXT) test-util$(EXEEXT) test-http$(EXEEXT)
 check_PROGRAMS = $(am__EXEEXT_1)
+@HAVE_LIBSOUP_3_TRUE@am__append_1 = -DHAVE_LIBSOUP_3
 subdir = test
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
 am__aclocal_m4_deps = $(top_srcdir)/m4/libtool.m4 \
@@ -107,17 +108,22 @@ mkinstalldirs = $(install_sh) -d
 CONFIG_HEADER = $(top_builddir)/config.h
 CONFIG_CLEAN_FILES =
 CONFIG_CLEAN_VPATH_FILES =
-am__EXEEXT_1 = test-store$(EXEEXT) test-util$(EXEEXT)
-am_test_store_OBJECTS = test-store.$(OBJEXT)
-test_store_OBJECTS = $(am_test_store_OBJECTS)
+am__EXEEXT_1 = test-store$(EXEEXT) test-util$(EXEEXT) \
+	test-http$(EXEEXT)
+am_test_http_OBJECTS = test_http-test-http.$(OBJEXT)
+test_http_OBJECTS = $(am_test_http_OBJECTS)
 am__DEPENDENCIES_1 =
 am__DEPENDENCIES_2 = $(am__DEPENDENCIES_1)
-test_store_DEPENDENCIES = $(top_builddir)/libarcore.la \
+test_http_DEPENDENCIES = $(top_builddir)/libarcore.la \
 	$(am__DEPENDENCIES_2)
 AM_V_lt = $(am__v_lt_@AM_V@)
 am__v_lt_ = $(am__v_lt_@AM_DEFAULT_V@)
 am__v_lt_0 = --silent
 am__v_lt_1 = 
+am_test_store_OBJECTS = test-store.$(OBJEXT)
+test_store_OBJECTS = $(am_test_store_OBJECTS)
+test_store_DEPENDENCIES = $(top_builddir)/libarcore.la \
+	$(am__DEPENDENCIES_2)
 am_test_util_OBJECTS = test-util.$(OBJEXT)
 test_util_OBJECTS = $(am_test_util_OBJECTS)
 test_util_DEPENDENCIES = $(top_builddir)/libarcore.la \
@@ -138,7 +144,7 @@ DEFAULT_INCLUDES = -I.@am__isrc@ -I$(top_builddir)
 depcomp = $(SHELL) $(top_srcdir)/depcomp
 am__maybe_remake_depfiles = depfiles
 am__depfiles_remade = ./$(DEPDIR)/test-store.Po \
-	./$(DEPDIR)/test-util.Po
+	./$(DEPDIR)/test-util.Po ./$(DEPDIR)/test_http-test-http.Po
 am__mv = mv -f
 COMPILE = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) \
 	$(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS)
@@ -158,8 +164,10 @@ AM_V_CCLD = $(am__v_CCLD_@AM_V@)
 am__v_CCLD_ = $(am__v_CCLD_@AM_DEFAULT_V@)
 am__v_CCLD_0 = @echo "  CCLD    " $@;
 am__v_CCLD_1 = 
-SOURCES = $(test_store_SOURCES) $(test_util_SOURCES)
-DIST_SOURCES = $(test_store_SOURCES) $(test_util_SOURCES)
+SOURCES = $(test_http_SOURCES) $(test_store_SOURCES) \
+	$(test_util_SOURCES)
+DIST_SOURCES = $(test_http_SOURCES) $(test_store_SOURCES) \
+	$(test_util_SOURCES)
 am__can_run_installinfo = \
   case $$AM_UPDATE_INFO_DIR in \
     n|no|NO) false;; \
@@ -529,6 +537,9 @@ test_store_SOURCES = test-store.c
 test_store_LDADD = $(top_builddir)/libarcore.la $(AM_LDFLAGS)
 test_util_SOURCES = test-util.c
 test_util_LDADD = $(top_builddir)/libarcore.la $(AM_LDFLAGS)
+test_http_SOURCES = test-http.c
+test_http_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_builddir) $(am__append_1)
+test_http_LDADD = $(top_builddir)/libarcore.la $(AM_LDFLAGS)
 all: all-am
 
 .SUFFIXES:
@@ -572,6 +583,10 @@ clean-checkPROGRAMS:
 	echo " rm -f" $$list; \
 	rm -f $$list
 
+test-http$(EXEEXT): $(test_http_OBJECTS) $(test_http_DEPENDENCIES) $(EXTRA_test_http_DEPENDENCIES) 
+	@rm -f test-http$(EXEEXT)
+	$(AM_V_CCLD)$(LINK) $(test_http_OBJECTS) $(test_http_LDADD) $(LIBS)
+
 test-store$(EXEEXT): $(test_store_OBJECTS) $(test_store_DEPENDENCIES) $(EXTRA_test_store_DEPENDENCIES) 
 	@rm -f test-store$(EXEEXT)
 	$(AM_V_CCLD)$(LINK) $(test_store_OBJECTS) $(test_store_LDADD) $(LIBS)
@@ -588,6 +603,7 @@ distclean-compile:
 
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test-store.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test-util.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_http-test-http.Po@am__quote@ # am--include-marker
 
 $(am__depfiles_remade):
 	@$(MKDIR_P) $(@D)
@@ -615,6 +631,20 @@ am--depfiles: $(am__depfiles_remade)
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='$<' object='$@' libtool=yes @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(LTCOMPILE) -c -o $@ $<
+
+test_http-test-http.o: test-http.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(test_http_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT test_http-test-http.o -MD -MP -MF $(DEPDIR)/test_http-test-http.Tpo -c -o test_http-test-http.o `test -f 'test-http.c' || echo '$(srcdir)/'`test-http.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_http-test-http.Tpo $(DEPDIR)/test_http-test-http.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test-http.c' object='test_http-test-http.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(test_http_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o test_http-test-http.o `test -f 'test-http.c' || echo '$(srcdir)/'`test-http.c
+
+test_http-test-http.obj: test-http.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(test_http_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT test_http-test-http.obj -MD -MP -MF $(DEPDIR)/test_http-test-http.Tpo -c -o test_http-test-http.obj `if test -f 'test-http.c'; then $(CYGPATH_W) 'test-http.c'; else $(CYGPATH_W) '$(srcdir)/test-http.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_http-test-http.Tpo $(DEPDIR)/test_http-test-http.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test-http.c' object='test_http-test-http.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(test_http_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o test_http-test-http.obj `if test -f 'test-http.c'; then $(CYGPATH_W) 'test-http.c'; else $(CYGPATH_W) '$(srcdir)/test-http.c'; fi`
 
 mostlyclean-libtool:
 	-rm -f *.lo
@@ -829,6 +859,13 @@ test-util.log: test-util$(EXEEXT)
 	--log-file $$b.log --trs-file $$b.trs \
 	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
 	"$$tst" $(AM_TESTS_FD_REDIRECT)
+test-http.log: test-http$(EXEEXT)
+	@p='test-http$(EXEEXT)'; \
+	b='test-http'; \
+	$(am__check_pre) $(LOG_DRIVER) --test-name "$$f" \
+	--log-file $$b.log --trs-file $$b.trs \
+	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
+	"$$tst" $(AM_TESTS_FD_REDIRECT)
 .test.log:
 	@p='$<'; \
 	$(am__set_b); \
@@ -923,6 +960,7 @@ clean-am: clean-checkPROGRAMS clean-generic clean-libtool \
 distclean: distclean-am
 		-rm -f ./$(DEPDIR)/test-store.Po
 	-rm -f ./$(DEPDIR)/test-util.Po
+	-rm -f ./$(DEPDIR)/test_http-test-http.Po
 	-rm -f Makefile
 distclean-am: clean-am distclean-compile distclean-generic \
 	distclean-tags
@@ -970,6 +1008,7 @@ installcheck-am:
 maintainer-clean: maintainer-clean-am
 		-rm -f ./$(DEPDIR)/test-store.Po
 	-rm -f ./$(DEPDIR)/test-util.Po
+	-rm -f ./$(DEPDIR)/test_http-test-http.Po
 	-rm -f Makefile
 maintainer-clean-am: distclean-am maintainer-clean-generic
 

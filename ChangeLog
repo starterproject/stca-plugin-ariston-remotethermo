@@ -1,3 +1,20 @@
+2026-12-28  Christian Brunello  <brncrs@gmail.com>
+
+	Release 0.2.0.
+
+	* configure.ac: bump version to 0.2.0.
+	* api.c (ar_api_refresh_water_temps): after GetData, read
+	ChFlowTemp via POST /api/v2/remote/dataItems and menu items
+	123, 124, 348, 349 as ChBoilerFlowTemp, ChReturnTemp,
+	HpWaterFlowTemp and ChFlowTempSystem. Drop unavailable
+	sentinels and error items; a miss does not fail the live
+	snapshot.
+	* doc/stca-plugin-ariston-remotethermo.texi (Live Keys,
+	DataItems Endpoint, MenuItems Endpoint): document the extra
+	read-only keys and the two endpoints.
+	* NEWS: user-visible notes for 0.2.0.
+	* doc/version.texi, doc/stamp-vti: set VERSION to 0.2.0.
+
 2026-12-16  Christian Brunello  <brncrs@gmail.com>
 
 	Release 0.1.1.

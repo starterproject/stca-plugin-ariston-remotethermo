@@ -1,7 +1,7 @@
 This is stca-plugin-ariston-remotethermo.info, produced by makeinfo
 version 6.8 from stca-plugin-ariston-remotethermo.texi.
 
-This manual is for stca-plugin-ariston-remotethermo (version 0.1.0), an
+This manual is for stca-plugin-ariston-remotethermo (version 0.2.0), an
 out-of-tree plugin for starter-configurable-adapter.
 
 Copyright (C) 2026 Christian Brunello
@@ -23,7 +23,7 @@ File: stca-plugin-ariston-remotethermo.info,  Node: Top,  Next: Introduction,  U
 STCA Ariston Remotethermo Plugin
 ********************************
 
-This manual is for stca-plugin-ariston-remotethermo (version 0.1.0), an
+This manual is for stca-plugin-ariston-remotethermo (version 0.2.0), an
 out-of-tree plugin for starter-configurable-adapter.
 
 Copyright (C) 2026 Christian Brunello
@@ -106,6 +106,13 @@ All cloud I/O runs on a GLib main loop in a worker thread named
 Poll jobs are coalesced: if a poll is already queued or in flight, a
 further request sets a "wanted" flag so one follow-up poll runs after
 the current one finishes.
+
+Each cloud HTTP call is asynchronous on that cloud context with a
+'GCancellable' watchdog (default 30s) plus libsoup session timeouts, so
+a hung Remotethermo response cannot leave 'poll_inflight' stuck forever.
+On timeout or other transport error the poll path logs a warning and
+either serves a live cache (when one exists) or skips the emit until the
+next timer tick.
 
 
 File: stca-plugin-ariston-remotethermo.info,  Node: Polling and TTLs,  Next: Live Versus Metering,  Prev: Cloud Thread,  Up: Concepts
@@ -349,6 +356,19 @@ Live keys are the 'id' fields returned by the plant 'GetData' response
 (zone, DHW, plant items, and so on).  Their set depends on the plant
 features and filters used by the plugin.
 
+After a successful 'GetData' refresh the plugin also tries two
+best-effort reads that 'GetData' does not publish:
+
+   * 'ChFlowTemp' from 'POST /api/v2/remote/dataItems/{gw}/get'.
+   * Menu diagnostics '123', '124', '348' and '349' from 'GET
+     /api/v2/menuItems/{gw}', exposed as 'ChBoilerFlowTemp',
+     'ChReturnTemp', 'HpWaterFlowTemp' and 'ChFlowTempSystem'.
+
+Unavailable markers ('3276', '3276.7', '-3276.8', '-3277'), items with
+'error: true', empty menu responses and fetch failures are omitted.  A
+water-temperature miss does not fail the live 'GetData' snapshot.  These
+extra keys are read-only.
+
 'PlantMode' is remapped for STCA numbering: cloud value '5' is exposed
 as '2'; writes reverse that mapping.
 
@@ -452,6 +472,8 @@ codes are retained as field notes.
 * Login Endpoint::
 * Plant Features Endpoint::
 * Live GetData Endpoint::
+* DataItems Endpoint::
+* MenuItems Endpoint::
 * PlantMenu Refresh Endpoint::
 * PlantMenu Submit Endpoint::
 * Metering Sequences Endpoint::
@@ -575,7 +597,7 @@ Cached under the in-memory 'features' group with 'features-ttl' (default
 12h).
 
 
-File: stca-plugin-ariston-remotethermo.info,  Node: Live GetData Endpoint,  Next: PlantMenu Refresh Endpoint,  Prev: Plant Features Endpoint,  Up: Ariston Cloud API Reference
+File: stca-plugin-ariston-remotethermo.info,  Node: Live GetData Endpoint,  Next: DataItems Endpoint,  Prev: Plant Features Endpoint,  Up: Ariston Cloud API Reference
 
 A.6 Live Data ('POST /R2/PlantHome/GetData/...')
 ================================================
@@ -657,11 +679,61 @@ Typical live 'id' values observed on hybrid plants include
 'AutomaticThermoregulation', 'OutsideTemp', 'DhwMode', 'DhwTemp',
 'DhwTimeProgComfortTemp', 'DhwTimeProgEconomyTemp', 'Holiday',
 'HybridMode', and zone / operating-mode items depending on features.
+Measured water temperatures, when the plant exposes them, are added
+afterwards as 'ChFlowTemp', 'ChBoilerFlowTemp', 'ChReturnTemp',
+'HpWaterFlowTemp' and 'ChFlowTempSystem'.
 
 
-File: stca-plugin-ariston-remotethermo.info,  Node: PlantMenu Refresh Endpoint,  Next: PlantMenu Submit Endpoint,  Prev: Live GetData Endpoint,  Up: Ariston Cloud API Reference
+File: stca-plugin-ariston-remotethermo.info,  Node: DataItems Endpoint,  Next: MenuItems Endpoint,  Prev: Live GetData Endpoint,  Up: Ariston Cloud API Reference
 
-A.7 Parameter Refresh ('POST /R2/PlantMenu/Refresh')
+A.7 Device Properties ('POST /api/v2/remote/dataItems/.../get')
+===============================================================
+
+*Used by this plugin* after 'GetData', to read 'ChFlowTemp'.  The same
+R2 cookie session authenticates this '/api/v2' route.
+
+     POST {host}/api/v2/remote/dataItems/{gw}/get?umsys=si
+     Content-Type: application/json; charset=utf-8
+
+     {
+       "useCache": false,
+       "items": [{ "id": "ChFlowTemp", "zn": 0 }],
+       "features": { ... cached features ... },
+       "culture": "it-IT"
+     }
+
+The plugin stores a usable numeric 'value' under the live key
+'ChFlowTemp'.  'HeatingFlowTemp' is not requested: on the plants
+observed so far it is a writable zone flow setpoint, not the measured
+water temperature.
+
+
+File: stca-plugin-ariston-remotethermo.info,  Node: MenuItems Endpoint,  Next: PlantMenu Refresh Endpoint,  Prev: DataItems Endpoint,  Up: Ariston Cloud API Reference
+
+A.8 Menu Items ('GET /api/v2/menuItems/...')
+============================================
+
+*Used by this plugin* after 'GetData'.
+
+     GET {host}/api/v2/menuItems/{gw}?menuItems=123,124,348,349
+
+Response: a JSON array.  An empty body means the plant does not expose
+that query.  The plugin first requests the four ids together; if that
+call fails or stores nothing, it retries one id at a time.
+
+'123'
+     Boiler 'CH flow temperature' → 'ChBoilerFlowTemp'.
+'124'
+     Boiler 'CH return temperature' → 'ChReturnTemp'.
+'348'
+     Heat-pump water flow temperature → 'HpWaterFlowTemp'.
+'349'
+     System 'CH' flow temperature → 'ChFlowTempSystem'.
+
+
+File: stca-plugin-ariston-remotethermo.info,  Node: PlantMenu Refresh Endpoint,  Next: PlantMenu Submit Endpoint,  Prev: MenuItems Endpoint,  Up: Ariston Cloud API Reference
+
+A.9 Parameter Refresh ('POST /R2/PlantMenu/Refresh')
 ====================================================
 
 *Used by this plugin* (before each Submit, to obtain 'prevValue').
@@ -686,8 +758,8 @@ The first element's 'value' is the cloud previous value used in Submit.
 
 File: stca-plugin-ariston-remotethermo.info,  Node: PlantMenu Submit Endpoint,  Next: Metering Sequences Endpoint,  Prev: PlantMenu Refresh Endpoint,  Up: Ariston Cloud API Reference
 
-A.8 Parameter Submit ('POST /R2/PlantMenu/Submit/...')
-======================================================
+A.10 Parameter Submit ('POST /R2/PlantMenu/Submit/...')
+=======================================================
 
 *Used by this plugin* for writable keys.
 
@@ -718,8 +790,8 @@ the live fetch timestamp so the next poll refreshes from the cloud.
 
 File: stca-plugin-ariston-remotethermo.info,  Node: Metering Sequences Endpoint,  Next: Related Endpoints Not Used Here,  Prev: PlantMenu Submit Endpoint,  Up: Ariston Cloud API Reference
 
-A.9 Metering ('GET .../consSequencesApi8')
-==========================================
+A.11 Metering ('GET .../consSequencesApi8')
+===========================================
 
 *Used by this plugin.*
 
@@ -764,13 +836,13 @@ cache may still be served.
 
 File: stca-plugin-ariston-remotethermo.info,  Node: Related Endpoints Not Used Here,  Next: Symbolic Names and Cloud Parameter IDs,  Prev: Metering Sequences Endpoint,  Up: Ariston Cloud API Reference
 
-A.10 Related Endpoints (Not Used by This Plugin)
+A.12 Related Endpoints (Not Used by This Plugin)
 ================================================
 
 Documented from earlier Chaffolink / Ariston client work for
 completeness.  Behaviour should be re-verified before relying on them.
 
-A.10.1 Bus Errors
+A.12.1 Bus Errors
 -----------------
 
      GET {host}/api/v2/busErrors?gatewayId={gw}&blockingOnly=False&culture=en-US
@@ -789,7 +861,7 @@ Response: JSON array of fault objects, for example:
        "blk": true
      }
 
-A.10.2 Heating Time Program
+A.12.2 Heating Time Program
 ---------------------------
 
      POST {host}/R2/PlantTimeProg/SetTimeProg/{gw}?umsys=si
@@ -803,7 +875,7 @@ wired in this plugin.
 
 File: stca-plugin-ariston-remotethermo.info,  Node: Symbolic Names and Cloud Parameter IDs,  Next: Enum Remappings,  Prev: Related Endpoints Not Used Here,  Up: Ariston Cloud API Reference
 
-A.11 Symbolic Names and Cloud Parameter IDs
+A.13 Symbolic Names and Cloud Parameter IDs
 ===========================================
 
 GetData exposes human-readable 'id' strings.  PlantMenu Submit / Refresh
@@ -844,7 +916,7 @@ parameters); those extra codes are not yet mapped in this plugin.
 
 File: stca-plugin-ariston-remotethermo.info,  Node: Enum Remappings,  Next: Metering Kind and Period Codes,  Prev: Symbolic Names and Cloud Parameter IDs,  Up: Ariston Cloud API Reference
 
-A.12 Enum Remappings
+A.14 Enum Remappings
 ====================
 
 Some cloud enums do not match the numbering used on the STARTER / STCA
@@ -871,7 +943,7 @@ Programmed / scheduled        3                      2
 
 File: stca-plugin-ariston-remotethermo.info,  Node: Metering Kind and Period Codes,  Prev: Enum Remappings,  Up: Ariston Cloud API Reference
 
-A.13 Metering Kind and Period Codes
+A.15 Metering Kind and Period Codes
 ===================================
 
 'k' values recognised by this plugin (aligned with 'ConsumptionType'
@@ -2290,42 +2362,44 @@ Node: Top869
 Node: Introduction1936
 Node: Concepts3032
 Node: Cloud Thread3269
-Node: Polling and TTLs3895
-Node: Live Versus Metering4805
-Node: Data Flow5529
-Node: Building and Installing6100
-Node: Prerequisites6397
-Node: Build Against a Local Tree6816
-Node: Build Against an Installed Adapter7332
-Node: Building the Manual7872
-Node: Running8199
-Node: Configuration Reference9166
-Node: Required Options9509
-Node: Optional Options9947
-Node: Exposed Values10593
-Node: Live Keys10935
-Node: Metering Keys11363
-Node: Writable Keys11989
-Node: Adapter HTTP Behaviour12688
-Node: Examples Directory13401
-Node: Ariston Cloud API Reference13819
-Node: API Overview and Hosts14810
-Node: Client Headers and Cookies16056
-Node: Auth Retry Policy17327
-Node: Login Endpoint17755
-Node: Plant Features Endpoint18441
-Node: Live GetData Endpoint19135
-Node: PlantMenu Refresh Endpoint21633
-Node: PlantMenu Submit Endpoint22486
-Node: Metering Sequences Endpoint23626
-Node: Related Endpoints Not Used Here25039
-Node: Symbolic Names and Cloud Parameter IDs26296
-Node: Enum Remappings28629
-Node: Metering Kind and Period Codes29784
-Node: Copying31055
-Node: GNU Free Documentation License31567
-Node: GNU General Public License56748
-Node: GNU Lesser General Public License94339
+Node: Polling and TTLs4266
+Node: Live Versus Metering5176
+Node: Data Flow5900
+Node: Building and Installing6471
+Node: Prerequisites6768
+Node: Build Against a Local Tree7187
+Node: Build Against an Installed Adapter7703
+Node: Building the Manual8243
+Node: Running8570
+Node: Configuration Reference9537
+Node: Required Options9880
+Node: Optional Options10318
+Node: Exposed Values10964
+Node: Live Keys11306
+Node: Metering Keys12343
+Node: Writable Keys12969
+Node: Adapter HTTP Behaviour13668
+Node: Examples Directory14381
+Node: Ariston Cloud API Reference14799
+Node: API Overview and Hosts15836
+Node: Client Headers and Cookies17082
+Node: Auth Retry Policy18353
+Node: Login Endpoint18781
+Node: Plant Features Endpoint19467
+Node: Live GetData Endpoint20161
+Node: DataItems Endpoint22825
+Node: MenuItems Endpoint23739
+Node: PlantMenu Refresh Endpoint24564
+Node: PlantMenu Submit Endpoint25414
+Node: Metering Sequences Endpoint26556
+Node: Related Endpoints Not Used Here27971
+Node: Symbolic Names and Cloud Parameter IDs29228
+Node: Enum Remappings31561
+Node: Metering Kind and Period Codes32716
+Node: Copying33987
+Node: GNU Free Documentation License34499
+Node: GNU General Public License59680
+Node: GNU Lesser General Public License97271
 
 End Tag Table
 
